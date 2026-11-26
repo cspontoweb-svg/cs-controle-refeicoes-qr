@@ -13,11 +13,50 @@
 <section id="prices" class="hidden"><div class="panel"><h2>Valores e janelas de refeições</h2><div class="notice">Valores gravados no apontamento no momento do consumo. Novas regras têm vigência; histórico de registros não é recalculado.</div><div class="row"><div><label>Tipo refeição</label><input id="mName" placeholder="CAFE / ALMOCO / LANCHE"></div><div><label>Início</label><input id="mStart" type="time" value="05:00"></div><div><label>Fim</label><input id="mEnd" type="time" value="08:00"></div><div><label>Valor unitário (R$)</label><input id="mPrice" type="number" min="0" step="0.01"></div><div><label>Vigência inicial</label><input id="mStartDate" type="date"></div><div><label>Vigência final (opcional)</label><input id="mEndDate" type="date"></div><div><label>Turno</label><input id="mShift" value="TODOS"></div></div><button class="btn primary" onclick="saveMealRule()">Cadastrar regra</button><button class="btn" onclick="loadMealRules()">Atualizar regras</button><div class="tablewrap" id="rulesTable" style="margin-top:12px"></div></div></section>
 </main><footer>Release 01 • MVP piloto • Homologar câmera, permissões, segurança e carga antes de uso operacional.</footer>
 <script>
-const $=id=>document.getElementById(id);let scanner=null,params=new URLSearchParams(location.search),tabletId=params.get('tablet')||localStorage.getItem('CS_TABLET_ID')||'',deviceToken=params.get('deviceToken')||localStorage.getItem('CS_DEVICE_TOKEN')||'',terminalConfig=null,scanBusy=false,lastRecent=[];
+const $=id=>document.getElementById(id);
+let scanner=null;
+let params = new URLSearchParams(location.search);
+let tabletId = '<?= initialTabletId ?>' || params.get('tablet') || localStorage.getItem('CS_TABLET_ID') || '';
+let deviceToken=localStorage.getItem('CS_DEVICE_TOKEN')||'';
+let terminalConfig=null,scanBusy=false,lastRecent=[];
 function htmlEscape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function jsSafe(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
 function switchView(view){['terminal','dashboard','people','prices'].forEach(id=>$(id).classList.toggle('hidden',id!==view));if(view==='terminal'){if(terminalConfig)startScanner();}else stopScanner();if(view==='dashboard')loadDashboard();if(view==='people')refreshPeople();if(view==='prices')loadMealRules();}
-function initTerminal(){if(!tabletId){$('ready').textContent='● Tablet não configurado: usar ?tablet=TAB-001';$('terminalDetails').textContent='Defina o ID de terminal na URL, conforme cadastro CAD_TABLETS.';return;}localStorage.setItem('CS_TABLET_ID',tabletId);localStorage.setItem('CS_DEVICE_TOKEN',deviceToken);google.script.run.withSuccessHandler(cfg=>{terminalConfig=cfg;$('tabletBadge').textContent=`${cfg.tabletId} • FRENTE ${cfg.front} • ${cfg.work}`;$('terminalDetails').textContent=`${cfg.work} • Frente ${cfg.front} • ${cfg.place||''}`;$('ready').textContent='● Terminal aguardando leitura';startScanner();}).withFailureHandler(e=>{$('ready').textContent='Falha de configuração: '+(e.message||e);}).getTerminalConfig(tabletId,deviceToken);}
+function initTerminal(){
+  if(!tabletId){
+    $('ready').textContent='● Tablet não configurado';
+    $('terminalDetails').textContent='Identificação do terminal ausente.';
+    return;
+  }
+
+  localStorage.setItem('CS_TABLET_ID',tabletId);
+
+  if(!deviceToken){
+    deviceToken=prompt('Informe o token de segurança do tablet:')||'';
+
+    if(!deviceToken){
+      $('ready').textContent='● Token não informado';
+      return;
+    }
+
+    localStorage.setItem('CS_DEVICE_TOKEN',deviceToken);
+  }
+
+  google.script.run
+    .withSuccessHandler(cfg=>{
+      terminalConfig=cfg;
+      $('tabletBadge').textContent=
+        `${cfg.tabletId} • FRENTE ${cfg.front} • ${cfg.work}`;
+      $('terminalDetails').textContent=
+        `${cfg.work} • Frente ${cfg.front} • ${cfg.place||''}`;
+      $('ready').textContent='● Terminal aguardando leitura';
+      startScanner();
+    })
+    .withFailureHandler(e=>{
+      $('ready').textContent='Falha de configuração: '+(e.message||e);
+    })
+    .getTerminalConfig(tabletId,deviceToken);
+}
 function startScanner(){if(scanner||!terminalConfig||!window.Html5Qrcode)return;scanner=new Html5Qrcode('reader',{verbose:false});scanner.start({facingMode:'user'},{fps:10,qrbox:{width:250,height:250}},code=>{if(!scanBusy){scanBusy=true;try{scanner.pause(true);}catch(e){}processQr(code);}},()=>{}).catch(e=>{$('ready').textContent='Câmera indisponível/permissão negada: '+e;scanner=null;});}
 function stopScanner(){if(scanner){scanner.stop().catch(()=>{});scanner=null;}}
 function processQr(code){google.script.run.withSuccessHandler(r=>{showResult(r.status==='LIBERADO',r.status==='LIBERADO'?`${r.name} • ${r.meal} • R$ ${Number(r.value).toFixed(2)} • ${r.work} / Frente ${r.front}`:`${r.reason}${r.name?' • '+r.name:''}`);resumeScanner();}).withFailureHandler(e=>{showResult(false,e.message||'Falha de validação');resumeScanner();}).validateAndLog({tabletId:terminalConfig.tabletId,deviceToken:deviceToken,qr:code});}

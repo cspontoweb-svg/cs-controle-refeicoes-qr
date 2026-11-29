@@ -518,8 +518,7 @@ function showResult(ok,msg){
 
   }catch(e){}
 
-  setTimeout(()=>b.classList.add('hidden'),2200);
-
+  /* Adequação: resultado permanece visível até a próxima validação */
 }
 
 $('connect').addEventListener('click',connect);

@@ -1,0 +1,545 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CS • Terminal de Refeições</title>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+:root {
+  color-scheme: light;
+  --bg: #EAF4F4;
+  --panel: #FFFFFF;
+  --line: #cbdede;
+  --text: #172B4D;
+  --muted: #526779;
+  --green: #176B45;
+  --red: #A63B49;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Arial, sans-serif;
+}
+
+header {
+  padding: 16px;
+  text-align: center;
+  background: #20B2AA;
+  color: white;
+  border-bottom: 1px solid #168f89;
+}
+
+main {
+  max-width: 650px;
+  margin: auto;
+  padding: 16px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px;
+  text-align: center;
+}
+
+h1 {
+  font-size: clamp(23px, 5vw, 34px);
+  color: #172B4D;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#reader {
+  max-width: 460px;
+  min-height: 250px;
+  margin: 18px auto;
+  background: #f1f4f8;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.status {
+  font-weight: 700;
+  margin: 12px 0;
+  color: #172B4D;
+}
+
+.result {
+  font-size: 22px;
+  font-weight: 800;
+  padding: 18px;
+  border-radius: 12px;
+  margin: 14px 0;
+}
+
+.ok {
+  background: #DCFCE7;
+  color: #166534;
+  border: 1px solid #86D9A4;
+}
+
+.no {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #F3AAAA;
+}
+
+.hidden {
+  display: none !important;
+}
+
+button {
+  padding: 12px 18px;
+  border: 1px solid #168f89;
+  border-radius: 10px;
+  background: #20B2AA;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #168f89;
+}
+
+button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+input {
+  width: 100%;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid #b8cece;
+  background: #FFFFFF;
+  color: #172B4D;
+  margin: 8px 0 12px;
+}
+
+input:focus {
+  outline: 2px solid #20B2AA;
+  border-color: #20B2AA;
+}
+
+label {
+  display: block;
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 18px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+  <strong>CS • CONTROLE DE REFEIÇÕES</strong>
+  <div class="muted" style="color:white;">
+    Terminal QR • RODOANEL NORTE
+  </div>
+</header>
+
+<main>
+<section class="panel">
+
+<h1>APRESENTE SEU QR CODE</h1>
+
+<p class="muted">
+Leitura automática pela câmera frontal
+</p>
+
+<div id="setup">
+
+<label for="token">
+Token de segurança deste tablet
+</label>
+
+<input
+  id="token"
+  type="password"
+  autocomplete="off"
+  placeholder="Cole o token cadastrado em CAD_TABLETS"
+>
+
+<button id="connect">
+Conectar terminal
+</button>
+
+</div>
+
+<div id="reader" class="hidden"></div>
+
+<div id="result" class="result hidden"></div>
+
+<div id="ready" class="status">
+● Aguardando configuração
+</div>
+
+<p id="details" class="muted"></p>
+
+</section>
+</main>
+
+<footer>
+CS • Release 01 • Terminal operacional
+</footer>
+
+<script>
+'use strict';
+
+const API_URL='https://script.google.com/macros/s/AKfycbzEb3P1k9ZKbolN1uV0Fvk8pNf3ipwi1K8aAxLziAB9nbUT1nZtH0fEd2e7HutpTaPSTg/exec';
+
+const $=id=>document.getElementById(id);
+
+const params=new URLSearchParams(location.search);
+
+const tabletId=params.get('tablet')||localStorage.getItem('CS_TABLET_ID')||'';
+
+let deviceToken=localStorage.getItem('CS_DEVICE_TOKEN')||'';
+
+let terminalConfig=null,scanner=null,busy=false;
+
+/* =====================================================
+   NOVO: SISTEMA DE BIP IMEDIATO DE LEITURA QR
+   ===================================================== */
+
+let audioContext=null;
+
+function prepararAudio(){
+
+  try{
+
+    const AudioCtx=window.AudioContext||window.webkitAudioContext;
+
+    if(!AudioCtx)return;
+
+    if(!audioContext){
+      audioContext=new AudioCtx();
+    }
+
+    if(audioContext.state==='suspended'){
+      audioContext.resume();
+    }
+
+  }catch(e){}
+
+}
+
+function bipLeitura(){
+
+  try{
+
+    if(!audioContext)return;
+
+    if(audioContext.state==='suspended'){
+      audioContext.resume();
+    }
+
+    const oscillator=audioContext.createOscillator();
+    const gain=audioContext.createGain();
+
+    oscillator.type='sine';
+    oscillator.frequency.value=880;
+
+    gain.gain.setValueAtTime(0.001,audioContext.currentTime);
+    gain.gain.linearRampToValueAtTime(0.12,audioContext.currentTime+0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001,audioContext.currentTime+0.10);
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime+0.11);
+
+  }catch(e){}
+
+}
+
+/* =====================================================
+   FUNÇÕES ORIGINAIS DO TERMINAL
+   ===================================================== */
+
+function requestId(){
+  const a=new Uint8Array(16);
+  crypto.getRandomValues(a);
+  return [...a].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+
+function apiCall(action,payload){
+
+  const id=requestId(),callback='__csPoll_'+id;
+
+  const form=new URLSearchParams();
+
+  form.set('action',action);
+  form.set('requestId',id);
+  form.set('payload',JSON.stringify(payload));
+
+  const send=fetch(API_URL,{
+    method:'POST',
+    mode:'no-cors',
+    redirect:'follow',
+    body:form
+  });
+
+  return new Promise((resolve,reject)=>{
+
+    let tries=0,finished=false;
+
+    function cleanup(){
+      delete window[callback];
+    }
+
+    function poll(){
+
+      if(finished)return;
+
+      if(tries++>45){
+        finished=true;
+        cleanup();
+        reject(new Error('Tempo esgotado aguardando resposta do servidor. Verifique internet e implantação.'));
+        return;
+      }
+
+      window[callback]=result=>{
+
+        if(!result||result.state==='PENDING'){
+          setTimeout(poll,350);
+          return;
+        }
+
+        finished=true;
+        cleanup();
+
+        if(result.ok)resolve(result.data);
+        else reject(new Error(result.error||'Falha na API.'));
+
+      };
+
+      const script=document.createElement('script');
+
+      script.src=API_URL+'?action=poll&id='+id+'&callback='+callback+'&t='+Date.now();
+
+      script.onerror=()=>{
+        script.remove();
+        if(!finished)setTimeout(poll,500);
+      };
+
+      script.onload=()=>script.remove();
+
+      document.head.appendChild(script);
+
+    }
+
+    send.catch(()=>{});
+
+    setTimeout(poll,500);
+
+  });
+
+}
+
+function setStatus(s){
+  $('ready').textContent=s;
+}
+
+async function connect(){
+
+  /* NOVO: prepara o áudio durante o acionamento do botão */
+  prepararAudio();
+
+  if(!tabletId){
+    setStatus('● Identificação do tablet ausente');
+    return;
+  }
+
+  const typed=$('token').value.trim();
+
+  if(typed)deviceToken=typed;
+
+  if(!deviceToken){
+    setStatus('● Informe o token do tablet');
+    return;
+  }
+
+  $('connect').disabled=true;
+
+  setStatus('● Validando terminal…');
+
+  try{
+
+    terminalConfig=await apiCall('terminalConfig',{tabletId,deviceToken});
+
+    localStorage.setItem('CS_TABLET_ID',tabletId);
+    localStorage.setItem('CS_DEVICE_TOKEN',deviceToken);
+
+    $('setup').classList.add('hidden');
+    $('reader').classList.remove('hidden');
+
+    $('details').textContent=
+      terminalConfig.work+' • Frente '+terminalConfig.front+' • '+(terminalConfig.place||'');
+
+    setStatus('● Terminal autenticado — iniciando câmera');
+
+    await startScanner();
+
+  }catch(e){
+
+    setStatus('Falha de configuração: '+e.message);
+    $('connect').disabled=false;
+
+  }
+
+}
+
+async function startScanner(){
+
+  if(scanner||!terminalConfig)return;
+
+  if(!window.Html5Qrcode){
+    setStatus('Biblioteca de leitura QR não carregada.');
+    return;
+  }
+
+  scanner=new Html5Qrcode('reader',{verbose:false});
+
+  try{
+
+    await scanner.start(
+      {facingMode:'user'},
+      {fps:10,qrbox:{width:250,height:250}},
+      onScan,
+      ()=>{}
+    );
+
+    setStatus('● Terminal aguardando leitura');
+
+  }catch(e){
+
+    scanner=null;
+
+    setStatus('Câmera indisponível: '+(e.message||e));
+
+  }
+
+}
+
+async function onScan(code){
+
+  if(busy)return;
+
+  busy=true;
+
+  /* NOVO: BIP INSTANTÂNEO QUANDO O QR É IDENTIFICADO */
+  bipLeitura();
+
+  try{
+    scanner.pause(true);
+  }catch(e){}
+
+  try{
+
+    const r=await apiCall('validate',{tabletId,deviceToken,qr:code});
+
+    showResult(
+      r.status==='LIBERADO',
+      r.status==='LIBERADO'
+        ?`${r.name} • ${r.meal} • R$ ${Number(r.value).toFixed(2)} • ${r.work} / Frente ${r.front}`
+        :`${r.reason}${r.name?' • '+r.name:''}`
+    );
+
+  }catch(e){
+
+    showResult(false,e.message||'Falha de validação');
+
+  }
+
+  setTimeout(()=>{
+
+    busy=false;
+
+    try{
+      scanner&&scanner.resume();
+    }catch(e){}
+
+    setStatus('● Terminal aguardando leitura');
+
+  },700);
+
+}
+
+function showResult(ok,msg){
+
+  const b=$('result');
+
+  b.textContent=(ok?'LIBERADO — ':'BLOQUEADO — ')+msg;
+
+  b.className='result '+(ok?'ok':'no');
+
+  b.classList.remove('hidden');
+
+  setStatus(ok?'● Consumo registrado':'● Tentativa bloqueada');
+
+  try{
+
+    const u=new SpeechSynthesisUtterance(
+      ok?'Liberado. Bom apetite.':'Bloqueado.'
+    );
+
+    u.lang='pt-BR';
+
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+
+  }catch(e){}
+
+  setTimeout(()=>b.classList.add('hidden'),2200);
+
+}
+
+$('connect').addEventListener('click',connect);
+
+if(!tabletId){
+
+  setStatus('● Identificação do terminal ausente. Acesse com ?tablet=TAB-001');
+
+}else if(deviceToken){
+
+  $('token').value=deviceToken;
+  connect();
+
+}else{
+
+  setStatus('● Informe o token de segurança do tablet');
+
+}
+
+</script>
+
+</body>
+</html>
